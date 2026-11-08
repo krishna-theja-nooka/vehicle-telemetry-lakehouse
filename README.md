@@ -8,7 +8,7 @@
 
 **Fleet Pulse** turns synthetic electric-vehicle signals into validated, traceable fleet analytics. A working local data engineering project with real **PySpark transformations, Delta transaction logs, checkpointed Structured Streaming, SCD Type 2 joins, dbt tests, and a responsive dashboard**.
 
-Built to demonstrate automotive data engineering and customer-facing analytics. All companies, vehicles, locations, routes, events, and operational outcomes in the demo are fictional. No employer/customer data or manufacturer integrations are used.
+Built to demonstrate automotive data engineering and customer-facing analytics. Vehicles, routes, events, companies, and operational outcomes are synthetic; city names are used as demonstration regions. No employer/customer data or manufacturer integrations are used.
 
 ## Actual application outputs
 
@@ -33,6 +33,40 @@ These screenshots were captured from the running local application using the syn
 
 [View the mobile dashboard](screenshots/mobile.png) · [Machine-readable run evidence](reports/sample-run.json) · [Validation details](docs/validation.md)
 
+## Ask Fleet Pulse: local Meta Llama copilot
+
+A read-only analytics copilot built into the dashboard. **Meta Llama 3.2 3B runs locally through Ollama** to select an approved analytics tool. SQL templates and numerical answers remain application-controlled. No paid LLM API is required.
+
+### Fleet analytics with local Meta Llama
+
+![Fleet Pulse dashboard and local Llama chatbot](screenshots/local-llama-demo.png)
+
+Actual local demonstration using synthetic fleet data. The response displays **LOCAL LLAMA · VERIFIED DATA**, source tables, the published snapshot ID, reporting period, and a request trace ID. Llama selects the tool; the numerical results come from the published analytics database.
+
+Example questions:
+
+- “Summarize the fleet.”
+- “Which vehicles have the most alerts?”
+- “Top vehicles by energy.”
+- “Compare fleet regions.”
+- “Show trips for EV-008.”
+- “How many records failed validation?”
+
+If Ollama is unavailable or returns invalid output, the app uses a clearly labelled, limited keyword fallback. The dashboard and deterministic analytics continue to work without a model.
+
+The copilot answers independent questions over the full published reporting period. It does not retain chat history, diagnose mechanical failures, perform write actions, execute model-generated SQL, or support custom date ranges. One successful local demonstration is not a comprehensive model-accuracy evaluation.
+
+[Copilot API, security design and evaluation scope](docs/copilot.md)
+
+<details>
+<summary>Fallback-mode example</summary>
+
+![Ask Fleet Pulse showing synthetic analytics in labelled fallback mode](screenshots/copilot.png)
+
+This separate screenshot shows application output in **fallback mode**, not live Llama inference.
+
+</details>
+
 ## The business question
 
 A fleet operator needs to understand distance traveled, energy efficiency, charging/maintenance/toll costs, and unusual battery readings. Raw devices can send duplicate messages, corrections, malformed events, and old events after newer ones. Vehicle region assignments can also change. This project makes those cases explicit rather than silently counting every message as a new fact.
@@ -49,6 +83,7 @@ A fleet operator needs to understand distance traveled, energy efficiency, charg
 | Dimensions and facts | SCD2 vehicle dimension, date dimension, four fact tables, daily fleet aggregate |
 | Analytics validation | dbt materialization, uniqueness, relationship, reconciliation and business-rule tests |
 | Dashboard | Region filter, energy chart, vehicle search, trip details, CSV export, run/quality lineage |
+| AI copilot | Local Llama tool selection, validated structured intent, bounded read-only analytics, labelled fallback |
 | Operations | Single-writer lock, immutable serving snapshots, atomic publication pointer, request IDs, run reports |
 | Optional extensions | Kafka broker/producer, Databricks job bundle, BigQuery loader + Terraform, Snowflake load SQL, MLflow pipeline tracking |
 
@@ -102,7 +137,7 @@ fleet status
 
 To create a separate dataset, use `fleet --home data-small generate --vehicles 12 --days 4`, then `fleet --home data-small run`. Set `FLEET_HOME=data-small` before starting the dashboard for that dataset. Very small datasets can intentionally exceed the 5% quality gate because the generator always inserts five invalid records.
 
-## Windows PowerShell: Docker route
+## Windows PowerShell: Docker Compose dashboard
 
 Install Docker Desktop with its WSL2 backend and allocate enough memory for Spark. Extract the repository, open PowerShell in its root, then run:
 
@@ -115,7 +150,66 @@ Start-Process http://127.0.0.1:8000
 
 The pipeline command seeds data only when it is absent, builds all layers, runs dbt tests, and publishes the dashboard snapshot. Data is retained in the `fleet-data` volume. Stop with `docker compose down`; this keeps your data. Do not add `-v` unless you intend to delete that volume.
 
+This Compose quick start runs the dashboard without starting the optional Ollama service; the copilot can use its labelled fallback. For the verified host-Ollama setup, follow the next section.
+
 For a Python workflow on Windows, use **WSL2 with Python 3.12 and Java 17**, then the Linux commands above. Native Windows Hadoop filesystem setup can require extra binaries; this repository does not bundle unofficial `winutils.exe` downloads. Docker configuration is supplied; see the validation report for what was executed in this build environment.
+
+## Windows: Docker pipeline + local Ollama chatbot
+
+This route runs Spark inside Linux containers and runs FastAPI and Ollama on Windows. It avoids native Windows Hadoop helper requirements. Use this route instead of the Compose dashboard route; both otherwise compete for port 8000 and use different data locations.
+
+Prerequisites: Python 3.12, Docker Desktop with its Linux engine running, and [Ollama](https://ollama.com/download). Run all project commands from the extracted repository folder containing `pyproject.toml` and `Dockerfile`.
+
+### 1. Install the model
+
+```powershell
+ollama pull llama3.2:3b
+ollama run llama3.2:3b "Say hello in one sentence."
+```
+
+Keep Ollama running. The first model download requires internet access; inference runs locally.
+
+### 2. Install Python dependencies
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.lock
+.\.venv\Scripts\python.exe -m pip install --no-deps --no-build-isolation -e .
+```
+
+If this environment is already installed, skip this step. Virtual-environment activation is not required with these explicit paths.
+
+### 3. Generate data once and run the pipeline
+
+For a fresh checkout, generate the default synthetic dataset:
+
+```powershell
+.\.venv\Scripts\fleet.exe generate
+```
+
+Skip generation if you already generated the dataset. Then build and run:
+
+```powershell
+docker version
+docker build -t fleet-pulse:local .
+$fleetData = (Resolve-Path ".\data").Path
+docker run --rm --mount "type=bind,source=$fleetData,target=/data" fleet-pulse:local python -m fleet.cli run
+```
+
+`docker version` must show both Client and Server. Continue to the dashboard only after the pipeline succeeds. The bind mount saves published results in the local `data` folder. Initial image building and JVM dependency downloads can take several minutes.
+
+### 4. Start the dashboard
+
+```powershell
+$env:FLEET_HOME = (Resolve-Path ".\data").Path
+$env:OLLAMA_BASE_URL = "http://localhost:11434"
+$env:OLLAMA_MODEL = "llama3.2:3b"
+.\.venv\Scripts\python.exe -m uvicorn fleet.api:app --host 127.0.0.1 --port 8000
+```
+
+Open [Fleet Pulse](http://localhost:8000), select **Ask Fleet Pulse**, and ask “Summarize the fleet.” Check the response mode: **LOCAL LLAMA** confirms model-based routing; **fallback** indicates the limited deterministic route.
+
+Leave the server terminal and Ollama running while using the app. Press `Ctrl+C` to stop the web server. On subsequent sessions, start Ollama and repeat step 4; rerun the pipeline only when you need to process data again. Environment variables shown here apply to the current PowerShell session. `.env.example` documents configuration; these commands explicitly set the variables.
 
 ## Dashboard and demo
 
@@ -155,7 +249,7 @@ python -m pytest -q -m 'not spark'
 python -m pytest -q -m spark
 ```
 
-Spark integration tests run real Delta writes, streaming checkpoint/replay, late corrections, SCD2 temporal joins and dbt builds. They require Java and initial Maven access. No paid service is involved. The GitHub workflow runs both groups and uploads JUnit evidence; a workflow file is not itself a claim that GitHub CI has run.
+Spark integration tests run real Delta writes, streaming checkpoint/replay, late corrections, SCD2 temporal joins and dbt builds. They require Java and initial Maven access. No paid service is involved. The GitHub workflow runs both groups and uploads JUnit evidence; inspect the Actions tab for the current commit’s results.
 
 Each successful pipeline writes `data/serving/<run-id>/report.json`, Delta versions, exported Parquet, dbt logs, `manifest.json`, and `run_results.json`. Failed validation leaves the previous serving snapshot unchanged.
 
@@ -169,7 +263,7 @@ Each successful pipeline writes `data/serving/<run-id>/report.json`, Delta versi
 | `GET /api/vehicles/EV-001/trips` | Latest 100 trips for the vehicle |
 | `GET /docs` | OpenAPI interface |
 
-These are read-only endpoints. There is no arbitrary SQL endpoint, ingestion API, account system, or write action in the UI.
+Analytics and copilot operations are read-only against the published dataset; see [the copilot API guide](docs/copilot.md) for chat request details. There is no arbitrary SQL endpoint, ingestion API, account system, or write action in the UI.
 
 ## Optional Kafka and cloud paths
 
@@ -194,9 +288,9 @@ See [extensions](docs/extensions.md) for runnable producer/consumer commands and
 
 **Repository:** `vehicle-telemetry-lakehouse`
 
-**About:** Synthetic EV telemetry lakehouse with PySpark, Delta Lake, batch and streaming ingestion, dbt quality checks, SCD2 fleet models, and an interactive analytics dashboard.
+**About:** Synthetic EV telemetry lakehouse with PySpark, Delta Lake, batch and streaming ingestion, dbt quality checks, SCD2 fleet models, an interactive analytics dashboard, and a local Meta Llama copilot.
 
-**Topics:** `data-engineering`, `pyspark`, `delta-lake`, `lakehouse`, `vehicle-telemetry`, `fleet-analytics`, `dbt`, `kafka`, `databricks`, `fastapi`, `sql`.
+**Topics:** `data-engineering`, `pyspark`, `delta-lake`, `lakehouse`, `vehicle-telemetry`, `fleet-analytics`, `dbt`, `kafka`, `databricks`, `fastapi`, `sql`, `python`, `ollama`, `llama`, `generative-ai`.
 
 [Publishing instructions](docs/publishing.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
@@ -205,29 +299,3 @@ See [extensions](docs/extensions.md) for runnable producer/consumer commands and
 If this project helps you understand telemetry pipelines or fleet analytics, consider giving it a GitHub star. Questions and constructive contributions are welcome.
 
 [GitHub setup: workflows, releases, packages and topics](docs/github-setup.md)
-
-## New in v0.2.0: Ask Fleet Pulse
-
-A read-only analytics copilot built into the dashboard. **Meta Llama 3.2 3B runs
-locally through Ollama** to choose an approved analytics tool. SQL templates and
-numerical answers remain application-controlled; no paid LLM API is needed.
-
-Ask “Top vehicles by energy”, “Compare fleet regions”, “Show trips for EV-008”,
-or “How many records failed validation?”. Answers include source tables, the
-published snapshot ID, the reporting period, and a request ID. All data is synthetic.
-
-Install [Ollama](https://ollama.com/download), run `ollama pull llama3.2:3b`, then
-start the dashboard as above. Click **Ask Fleet Pulse** in the bottom-right corner.
-If Ollama is unavailable, the app uses a clearly labelled, limited keyword fallback.
-The dashboard and deterministic analytics continue to work without a model.
-
-[Windows PowerShell setup, Docker instructions, API and security design](docs/copilot.md)
-
-The copilot answers independent questions over the full published reporting period.
-It does not diagnose mechanical failures, perform write actions, retain chat history,
-or support custom date ranges. See the copilot guide for scope and evaluation limits.
-
-![Ask Fleet Pulse showing real synthetic analytics in labelled fallback mode](screenshots/copilot.png)
-
-This screenshot demonstrates actual application output in **fallback mode**.
-Live Llama inference must be verified locally after installing Ollama and pulling the model.
