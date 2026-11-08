@@ -14,7 +14,7 @@ Built to demonstrate automotive data engineering and customer-facing analytics. 
 
 These screenshots were captured from the running local application using the synthetic dataset. They show real application output, not design mockups or a cloud deployment.
 
-![Fleet dashboard with actual synthetic analytics](screenshots/overview.png)
+![Fleet Pulse dashboard and local Llama chatbot](screenshots/local-llama-demo.png.png)
 
 | Default demo result | Observed value |
 | --- | ---: |
