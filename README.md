@@ -10,6 +10,38 @@
 
 Built to demonstrate automotive data engineering and customer-facing analytics. Vehicles, routes, events, companies, and operational outcomes are synthetic; city names are used as demonstration regions. No employer/customer data or manufacturer integrations are used.
 
+## Demo
+
+![Fleet Pulse Lakehouse demo](assets/demo/demo.gif)
+
+The dashboard, the data quality report and the assistant. The assistant uses its keyword fallback in this recording.
+
+[Watch the full-quality video](assets/demo/demo.mp4)
+
+
+> Recorded with Parquet storage in place of Delta Lake, and with the assistant in keyword fallback mode (no local Llama model running).
+
+<details>
+<summary>Output screenshots</summary>
+
+![Fleet overview for seven days of synthetic data.](assets/demo/output-1.png)
+
+*Fleet overview for seven days of synthetic data.*
+
+![Pipeline health: 2,889 clean events and 5 quarantined records.](assets/demo/output-2.png)
+
+*Pipeline health: 2,889 clean events and 5 quarantined records.*
+
+![Top vehicles by energy, with the source table and trace ID.](assets/demo/output-3.png)
+
+*Top vehicles by energy, with the source table and trace ID.*
+
+![The assistant answering with a local Llama model.](assets/demo/output-4.png)
+
+*The assistant answering with a local Llama model.*
+
+</details>
+
 ## Actual application outputs
 
 These screenshots were captured from the running local application using the synthetic dataset. They show real application output, not design mockups or a cloud deployment.
